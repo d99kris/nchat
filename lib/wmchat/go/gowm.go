@@ -1128,6 +1128,7 @@ func (handler *WmEventHandler) HandleEvent(rawEvt interface{}) {
 	case *events.NewsletterJoin:
 		LOG_TRACE(fmt.Sprintf("%#v", evt))
 		AddNewsletterContact(handler.connId, &evt.NewsletterMetadata, NotifyDirect)
+		UpdateNewsletterMute(handler.connId, &evt.NewsletterMetadata)
 
 	case *events.OfflineSyncCompleted:
 		LOG_TRACE(fmt.Sprintf("%#v", evt))
@@ -1712,6 +1713,17 @@ func AddNewsletterContact(connId int, newsletter *types.NewsletterMetadata, noti
 	AddContactName(connId, newsletterId, newsletterName)
 }
 
+func UpdateNewsletterMute(connId int, newsletter *types.NewsletterMetadata) {
+	if newsletter.ViewerMeta == nil {
+		return
+	}
+
+	newsletterId := StrFromJid(newsletter.ID)
+	isMuted := (newsletter.ViewerMeta.Mute == types.NewsletterMuteOn)
+	LOG_TRACE(fmt.Sprintf("Call CWmUpdateMuteNotify %s %s", newsletterId, strconv.FormatBool(isMuted)))
+	CWmUpdateMuteNotify(connId, newsletterId, BoolToInt(isMuted))
+}
+
 func GetContacts(connId int) {
 	LOG_TRACE(fmt.Sprintf("GetContacts"))
 	CWmSetStatus(connId, FlagFetching)
@@ -1972,6 +1984,7 @@ func GetContacts(connId int) {
 			}
 
 			AddNewsletterContact(connId, newsletter, notify)
+			UpdateNewsletterMute(connId, newsletter)
 		}
 	}
 
