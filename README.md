@@ -848,6 +848,13 @@ Specifies whether to notify (terminal bell) new unread messages in muted chats.
 Specifies whether chat list position of muted chats should reflect the time of
 their last received/sent message. Otherwise muted chats are listed last.
 
+### newsletter
+
+Specifies (WhatsApp) Channels / `*@newsletter` chat level of visibility:
+
+    0 = hidden
+    1 = visible  <- default
+
 ### notify_every_unread
 
 Specifies whether to notify upon receiving more messages in an unread chat.
@@ -892,13 +899,6 @@ Specifies whether to display reactions.
 Specifies a custom command to use for spell checking composed messages. If not
 specified, nchat checks if `aspell` or `ispell` is available on the system (in
 that order), and uses the first found.
-
-### newsletter
-
-Specifies (WhatsApp) Channels / `*@newsletter` chat level of visibility:
-
-    0 = hidden
-    1 = visible  <- default
 
 ### status_broadcast
 
