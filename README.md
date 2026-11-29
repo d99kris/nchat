@@ -555,6 +555,7 @@ This configuration file holds general user interface settings. Default content:
     muted_indicate_unread=1
     muted_notify_unread=0
     muted_position_by_timestamp=1
+    newsletter=1
     notify_every_unread=1
     online_status_share=1
     online_status_dynamic=1
@@ -846,6 +847,13 @@ Specifies whether to notify (terminal bell) new unread messages in muted chats.
 
 Specifies whether chat list position of muted chats should reflect the time of
 their last received/sent message. Otherwise muted chats are listed last.
+
+### newsletter
+
+Specifies (WhatsApp) Channels / `*@newsletter` chat level of visibility:
+
+    0 = hidden
+    1 = visible  <- default
 
 ### notify_every_unread
 
