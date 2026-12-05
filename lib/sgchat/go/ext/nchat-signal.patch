@@ -1,4 +1,4 @@
-Base-Commit: 23093d82d79e97c6aa418a00474346cbf4c57e01
+Base-Commit: 8f127453f58381e4d1f02a8ae4d1a6cc87f4e7ae
 Base-Branch: 
 diff --git a/pkg/signalmeow/events/message.go b/pkg/signalmeow/events/message.go
 index 1f2f891..ad8e108 100644
@@ -61,10 +61,10 @@ index 1f2f891..ad8e108 100644
 +	Archived bool
 +}
 diff --git a/pkg/signalmeow/storageservice.go b/pkg/signalmeow/storageservice.go
-index f3b9aac..a76c6bf 100644
+index 9149ff0..9aed0b0 100644
 --- a/pkg/signalmeow/storageservice.go
 +++ b/pkg/signalmeow/storageservice.go
-@@ -90,6 +90,12 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+@@ -104,6 +104,12 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
  			log.Trace().Any("contact_record", data.Contact).Msg("Handling contact record")
  			aci, _ := ParseStringOrBinaryUUID(data.Contact.Aci, data.Contact.AciBinary)
  			pni, _ := ParseStringOrBinaryUUID(data.Contact.Pni, data.Contact.PniBinary)
@@ -77,7 +77,7 @@ index f3b9aac..a76c6bf 100644
  			if aci == uuid.Nil && pni == uuid.Nil {
  				log.Warn().
  					Str("raw_aci", data.Contact.Aci).
-@@ -146,6 +152,16 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+@@ -160,6 +166,16 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
  			if topLevelChanged {
  				changedContacts = append(changedContacts, recipient)
  			}
@@ -94,7 +94,7 @@ index f3b9aac..a76c6bf 100644
  		case *signalpb.StorageRecord_GroupV2:
  			if len(data.GroupV2.MasterKey) != libsignalgo.GroupMasterKeyLength {
  				log.Warn().Msg("Invalid group master key length")
-@@ -157,6 +173,14 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+@@ -171,6 +187,14 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
  				return fmt.Errorf("failed to store group master key for %s: %w", groupID, err)
  			}
  			log.Debug().Stringer("group_id", groupID).Msg("Stored group master key from storage service")
@@ -109,7 +109,7 @@ index f3b9aac..a76c6bf 100644
  		case *signalpb.StorageRecord_Account:
  			log.Trace().Any("account_record", data.Account).Msg("Found account record")
  			cli.Store.AccountRecord = data.Account
-@@ -171,6 +195,9 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+@@ -185,6 +209,9 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
  				return fmt.Errorf("failed to save device after receiving account record: %w", err)
  			}
  			log.Debug().Msg("Saved device after receiving account record")
