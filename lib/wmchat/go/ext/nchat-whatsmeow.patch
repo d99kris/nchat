@@ -1,4 +1,4 @@
-Base-Commit: 662ad1dc6900ffe1b1a2a6bc0fca01cba488d747
+Base-Commit: f9f3b1a41006e943fb35f90a72958c2415ec9a9c
 Base-Branch: 
 diff --git a/connectionevents.go b/connectionevents.go
 index 126a0de..b668b00 100644
@@ -14,10 +14,10 @@ index 126a0de..b668b00 100644
  	cli.AutoReconnectErrors = 0
  	cli.isLoggedIn.Store(true)
 diff --git a/download.go b/download.go
-index 0777de8..4f31c30 100644
+index 2dc33c2..b14697d 100644
 --- a/download.go
 +++ b/download.go
-@@ -409,3 +409,16 @@ func validateMedia(iv, file, macKey, mac []byte) error {
+@@ -432,3 +432,16 @@ func validateMedia(iv, file, macKey, mac []byte) error {
  	}
  	return nil
  }
@@ -35,10 +35,10 @@ index 0777de8..4f31c30 100644
 +	GetUrl() string
 +}
 diff --git a/socket/framesocket.go b/socket/framesocket.go
-index 37837c5..c046109 100644
+index 87b7c18..abbe41e 100644
 --- a/socket/framesocket.go
 +++ b/socket/framesocket.go
-@@ -73,7 +73,7 @@ func (fs *FrameSocket) Close(code websocket.StatusCode) {
+@@ -76,7 +76,7 @@ func (fs *FrameSocket) Close(code websocket.StatusCode) {
  	if code > 0 {
  		err := conn.Close(code, "")
  		if err != nil {
