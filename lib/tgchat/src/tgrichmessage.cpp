@@ -234,7 +234,7 @@ void TgRichMessage::AppendBlock(const td::td_api::PageBlock& p_Block, const std:
     case td::td_api::pageBlockExpandableBlockQuote::ID:
       {
         const auto& quote = static_cast<const td::td_api::pageBlockExpandableBlockQuote&>(p_Block);
-        AppendLines(GetRichText(quote.text_.get()), p_Indent + "> ", p_Out);
+        AppendBlocks(quote.blocks_, p_Indent + "> ", p_Out);
         const std::string credit = GetRichText(quote.credit_.get());
         if (!credit.empty())
         {
