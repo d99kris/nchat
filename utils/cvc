@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# cvc v0.31
+# cvc v0.32
 #
 # Copyright (c) 2018-2026 Kristofer Berggren
 # All rights reserved.
@@ -74,6 +74,107 @@
 # alias ur='cvc ur'
 
 
+# COMMON HELP FUNCTIONS
+# ---------------------
+
+cvc_treediff()
+{
+  # Compare directory trees <srcdir> and <dstdir> (skipping .git and .svn) and
+  # output NUL-separated records "<op>\0<relpath>\0", where op is one of:
+  # A = only in srcdir (topmost path only), D = only in dstdir (topmost path
+  # only), U = file or symlink differs, T = type differs, E = compare error.
+  # Done in perl to support any file names (spaces, quotes, newlines, etc).
+  perl - "${1}" "${2}" <<'EOF'
+use strict;
+use warnings;
+use File::Compare;
+
+my ($srcdir, $dstdir) = @ARGV;
+
+sub out { print $_[0], "\0", $_[1], "\0"; }
+
+sub entries
+{
+  my ($dir) = @_;
+  opendir(my $dh, $dir) or return undef;
+  my %names = map { $_ => 1 } grep { !/^(\.|\.\.|\.git|\.svn)$/ } readdir($dh);
+  closedir($dh);
+  return \%names;
+}
+
+sub kind
+{
+  my ($path) = @_;
+  return "l" if -l $path;
+  return "d" if -d _;
+  return "f" if -f _;
+  return "o";
+}
+
+sub walk
+{
+  my ($rel) = @_;
+  my $pre = ($rel eq "") ? "" : "$rel/";
+  my $src = entries("$srcdir/$rel");
+  my $dst = entries("$dstdir/$rel");
+  if (!defined($src) || !defined($dst))
+  {
+    out("E", $rel);
+    return;
+  }
+
+  foreach my $name (sort keys %$src)
+  {
+    my $path = "$pre$name";
+    my ($s, $d) = ("$srcdir/$path", "$dstdir/$path");
+    if (!exists($dst->{$name}))
+    {
+      out("A", $path);
+      next;
+    }
+
+    my ($sk, $dk) = (kind($s), kind($d));
+    if ($sk ne $dk)
+    {
+      out("T", $path);
+    }
+    elsif ($sk eq "d")
+    {
+      walk($path);
+    }
+    elsif ($sk eq "l")
+    {
+      out("U", $path) if (readlink($s) // "") ne (readlink($d) // "");
+    }
+    elsif ($sk eq "f")
+    {
+      next if ((-s $s) == (-s $d)) && (compare($s, $d) == 0);
+      out(((-r $s) && (-r $d)) ? "U" : "E", $path);
+    }
+  }
+
+  foreach my $name (sort keys %$dst)
+  {
+    out("D", "$pre$name") if !exists($src->{$name});
+  }
+}
+
+walk("");
+EOF
+}
+
+
+cvc_copyfile()
+{
+  # Copy file or symlink <src> over existing <dst>
+  if [[ -L "${1}" ]]; then
+    rm -f -- "${2}" && cp -a -- "${1}" "${2}"
+  else
+    cp -- "${1}" "${2}"
+  fi
+}
+
+
 # GIT HELP FUNCTIONS
 # ------------------
 
@@ -86,8 +187,7 @@ git_add()
   fi
 
   # Add specified files
-  FILES="${@:2}"
-  git add $FILES
+  git add "${@:2}"
 
   # Propagate exit status
   exit ${?}
@@ -187,7 +287,7 @@ git_blame()
     echo "usage: cvc bl <FILEPATH>"
     exit 1
   fi
-  FILEPATH=$(realpath ${2})
+  FILEPATH=$(realpath "${2}")
 
   # Git blame
   if [ -t 1 ]; then
@@ -208,20 +308,23 @@ git_ci()
   # Check arguments
   if [[ "${2}" == "-m" ]] && [[ "${3}" != "" ]]; then
     MSG="${3}"
-    FILES="${@:4}"
+    FILES=("${@:4}")
   elif [[ "${CVC_NONSTRICT_USAGE}" == "1" ]]; then
     MSG="(empty)"
-    FILES="${@:2}"
+    FILES=("${@:2}")
   else
     echo "usage: cvc ci -m \"msg\" <FILES>"
     exit 1
   fi
 
   # Check if user specified files to commit
-  if [[ "${FILES}" == "" ]]; then
+  if [[ "${#FILES[@]}" == "0" ]]; then
     if [[ "${CVC_NONSTRICT_USAGE}" == "1" ]]; then
-      # Otherwise find all locally modified files
-      FILES="$(git status | grep -e 'modified: ' | cut -d':' -f2 | tr '\n' ' ')"
+      # Otherwise find all locally modified files (paths relative to repo root)
+      cd "$(git rev-parse --show-toplevel)" || exit 1
+      while IFS= read -r -d '' FILE; do
+        FILES+=("${FILE}")
+      done < <(git diff -z --name-only --diff-filter=M HEAD)
     else
       echo "usage: cvc ci -m \"msg\" <FILES>"
       exit 1
@@ -229,8 +332,8 @@ git_ci()
   fi
 
   # Stage files
-  if [[ "${FILES}" != "" ]]; then
-    git stage ${FILES} || exit ${?}
+  if [[ "${#FILES[@]}" != "0" ]]; then
+    git stage "${FILES[@]}" || exit ${?}
   fi
 
   # Commit
@@ -295,8 +398,7 @@ git_del()
   fi
 
   # Remove specified files
-  FILES="${@:2}"
-  git rm $FILES
+  git rm "${@:2}"
 
   # Propagate exit status
   exit ${?}
@@ -450,9 +552,8 @@ git_revert()
     exit ${?}
   else
     # Revert specified files
-    FILES="${@:2}"
-    git checkout $FILES
-    git restore --staged $FILES
+    git checkout "${@:2}"
+    git restore --staged "${@:2}"
     exit ${?}
   fi
 }
@@ -479,102 +580,80 @@ git_sync()
   # Check current dir
   git rev-parse --is-inside-work-tree &> /dev/null
   if [ "${?}" != "0" ]; then
-    echo "current dir is not a valid svn repo, exiting."
+    echo "current dir is not a valid git repo, exiting."
     exit 1
   fi
 
   # Set up params
-  SRCDIR="`realpath ${2}`"
-  DSTDIR="`pwd`"
+  SRCDIR="$(realpath "${2}")"
+  DSTDIR="$(pwd)"
+
+  # Find dir diffs
+  LISTFILE="$(mktemp)"
+  cvc_treediff "${SRCDIR}" "${DSTDIR}" > "${LISTFILE}"
+  if [[ "${?}" != "0" ]]; then
+    echo "error: failed to compare ${SRCDIR} and ${DSTDIR}, exiting."
+    rm -f "${LISTFILE}"
+    exit 1
+  fi
 
   # Process dir diffs
-  diff --brief -r ${SRCDIR} ${DSTDIR} | while read LINE; do
-    TYPE="${LINE:0:4}"
-    #echo "Line: ${LINE}"
-    if [ "${TYPE}" == "Only" ]; then
-      ONLYDIR="`echo ${LINE} | cut -d':' -f1 | cut -c9-`"
-      ONLYNAME="`echo ${LINE} | cut -d':' -f2 | cut -c2-`"
-
-      if [[ "${ONLYDIR}/" == *"/.svn/"* ]] || [[ "${ONLYDIR}/" == *"/.git/"* ]] ||
-         [[ "${ONLYNAME}" == ".svn" ]] || [[ "${ONLYNAME}" == ".git" ]]; then
-        continue
-      fi
-
-      if [[ "${ONLYDIR}/" == "${SRCDIR}/"* ]]; then
-        SRCPATH="${ONLYDIR}/${ONLYNAME}"
-        DSTPATH="${DSTDIR}${SRCPATH:${#SRCDIR}}"
-
-        git check-ignore -q "${DSTPATH}"
-        if [[ "${?}" == "0" ]]; then
-          echo "Ignoring: ${ONLYDIR}/${ONLYNAME}"
+  RV=0
+  while IFS= read -r -d '' -u 3 OP && IFS= read -r -d '' -u 3 RELPATH; do
+    SRCPATH="${SRCDIR}/${RELPATH}"
+    DSTPATH="${DSTDIR}/${RELPATH}"
+    case "${OP}" in
+      A)
+        if git check-ignore -q -- "${DSTPATH}"; then
+          echo "Ignoring: ${SRCPATH}"
           continue
-        fi
-
-        DSTPARENT=$(dirname "${DSTPATH}")
-        if [[ ! -d "${DSTPARENT}" ]]; then
-          echo "MkDir: ${DSTPARENT}"
-          mkdir -p "${DSTPARENT}"
         fi
 
         echo "Copy/Add: ${SRCPATH} -> ${DSTPATH}"
         if [[ "${DRYRUN}" != "1" ]]; then
-          cp -a ${SRCPATH} ${DSTPATH}
-          git add ${DSTPATH}
+          cp -a -- "${SRCPATH}" "${DSTPATH}" && git add -- "${DSTPATH}" || RV=1
         fi
-      elif [[ "${ONLYDIR}/" == "${DSTDIR}/"* ]]; then
-        DELPATH="${ONLYDIR}/${ONLYNAME}"
+        ;;
 
-        git check-ignore -q --no-index "${DELPATH}"
-        if [[ "${?}" == "0" ]]; then
-          echo "Ignoring: ${ONLYDIR}/${ONLYNAME}"
+      D)
+        if git check-ignore -q --no-index -- "${DSTPATH}"; then
+          echo "Ignoring: ${DSTPATH}"
           continue
         fi
 
-        echo "Delete:   ${DELPATH}"
+        echo "Delete:   ${DSTPATH}"
         if [[ "${DRYRUN}" != "1" ]]; then
-          git rm -r ${DELPATH}
+          git rm -r -- "${DSTPATH}" || RV=1
         fi
-      else
-        echo "warning: unknown dir in diff output (${ONLYDIR}), ignoring."
-        continue
-      fi
-    elif [ "${TYPE}" == "File" ]; then
-      FIRST="`echo ${LINE} | cut -d' ' -f2`"
-      SECOND="`echo ${LINE} | cut -d' ' -f4`"
-      if [[ "${FIRST}" == *"${DSTDIR}/"* ]]; then
-        DSTPATH="${FIRST}"
-        SRCPATH="${SECOND}"
-      elif [[ "${FIRST}" == *"${SRCDIR}/"* ]]; then
-        SRCPATH="${FIRST}"
-        DSTPATH="${SECOND}"
-      else
-        echo "warning: unknown file in diff output (${LINE}), ignoring."
-        continue
-      fi
+        ;;
 
-      if [[ "${SRCPATH}" == *"/.svn/"* ]] || [[ "${SRCPATH}" == *"/.git/"* ]] ||
-         [[ "${DSTPATH}" == *"/.svn/"* ]] || [[ "${DSTPATH}" == *"/.git/"* ]]; then
-        continue
-      fi
+      U)
+        if git check-ignore -q -- "${DSTPATH}"; then
+          echo "Ignoring: ${SRCPATH}"
+          continue
+        fi
 
-      git check-ignore -q "${DSTPATH}"
-      if [[ "${?}" == "0" ]]; then
-        echo "Ignoring: ${SRCPATH}"
-        continue
-      fi
+        echo "Copy/Upd: ${SRCPATH} -> ${DSTPATH}"
+        if [[ "${DRYRUN}" != "1" ]]; then
+          cvc_copyfile "${SRCPATH}" "${DSTPATH}" && git add -- "${DSTPATH}" || RV=1
+        fi
+        ;;
 
-      echo "Copy/Upd: ${SRCPATH} -> ${DSTPATH}"
-      if [[ "${DRYRUN}" != "1" ]]; then
-        cp ${SRCPATH} ${DSTPATH}
-        git add ${DSTPATH}
-      fi
-    else
-      echo "warning: unknown diff output (${LINE}), ignoring."
-    fi
-  done
+      T)
+        echo "warning: type differs (${SRCPATH} vs ${DSTPATH}), ignoring."
+        RV=1
+        ;;
+
+      *)
+        echo "warning: failed to compare (${SRCPATH} vs ${DSTPATH}), ignoring."
+        RV=1
+        ;;
+    esac
+  done 3< "${LISTFILE}"
+  rm -f "${LISTFILE}"
 
   # Exit status
-  exit 0
+  exit ${RV}
 }
 
 
@@ -634,8 +713,7 @@ svn_add()
   fi
 
   # Add specified files
-  FILES="${@:2}"
-  svn add ${FILES}
+  svn add "${@:2}"
 
   # Propagate exit status
   exit ${?}
@@ -679,7 +757,7 @@ svn_blame()
     echo "usage: cvc bl <FILEPATH>"
     exit 1
   fi
-  FILEPATH=$(realpath ${2})
+  FILEPATH=$(realpath "${2}")
 
   # Svn blame
   if [ -t 1 ]; then
@@ -700,17 +778,17 @@ svn_ci()
   # Check arguments
   if [[ "${2}" == "-m" ]] && [[ "${3}" != "" ]]; then
     MSG="${3}"
-    FILES="${@:4}"
+    FILES=("${@:4}")
   elif [[ "${CVC_NONSTRICT_USAGE}" == "1" ]]; then
     MSG="(empty)"
-    FILES="${@:2}"
+    FILES=("${@:2}")
   else
     echo "usage: cvc ci -m \"msg\" <FILES>"
     exit 1
   fi
 
   # Commit
-  svn commit -m "${MSG}" ${FILES} || exit ${?}
+  svn commit -m "${MSG}" "${FILES[@]}" || exit ${?}
 
   # Propagate exit status
   exit ${?}
@@ -763,8 +841,7 @@ svn_del()
   fi
 
   # Remove specified files
-  FILES="${@:2}"
-  svn del ${FILES}
+  svn del "${@:2}"
 
   # Propagate exit status
   exit ${?}
@@ -874,8 +951,7 @@ svn_revert()
     exit ${?}
   else
     # Revert specified files
-    FILES="${@:2}"
-    svn revert ${FILES}
+    svn revert "${@:2}"
     exit ${?}
   fi
 }
@@ -907,85 +983,72 @@ svn_sync()
   fi
 
   # Set up params
-  SRCDIR="`realpath ${2}`"
-  DSTDIR="`pwd`"
+  SRCDIR="$(realpath "${2}")"
+  DSTDIR="$(pwd)"
 
-  # Process dir diffs
-  diff --brief -r ${SRCDIR} ${DSTDIR} | while read LINE; do
-    TYPE="${LINE:0:4}"
-    #echo "Line: ${LINE}"
-    if [ "${TYPE}" == "Only" ]; then
-      ONLYDIR="`echo ${LINE} | cut -d':' -f1 | cut -c9-`"
-      ONLYNAME="`echo ${LINE} | cut -d':' -f2 | cut -c2-`"
+  # Find dir diffs
+  LISTFILE="$(mktemp)"
+  cvc_treediff "${SRCDIR}" "${DSTDIR}" > "${LISTFILE}"
+  if [[ "${?}" != "0" ]]; then
+    echo "error: failed to compare ${SRCDIR} and ${DSTDIR}, exiting."
+    rm -f "${LISTFILE}"
+    exit 1
+  fi
 
-      if [[ "${ONLYDIR}" == *"/.svn/"* ]] || [[ "${ONLYDIR}" == *"/.git/"* ]] ||
-         [[ "${ONLYNAME}" == ".svn" ]] || [[ "${ONLYNAME}" == ".git" ]]; then
-        echo "Ignoring: ${ONLYDIR}/${ONLYNAME}"
-        continue
-      fi
+  # Process dir diffs (trailing @ prevents svn treating @ in names as peg rev)
+  RV=0
+  while IFS= read -r -d '' -u 3 OP && IFS= read -r -d '' -u 3 RELPATH; do
+    SRCPATH="${SRCDIR}/${RELPATH}"
+    DSTPATH="${DSTDIR}/${RELPATH}"
+    case "${OP}" in
+      A|D|U)
+        # Check if listed in svn:ignore of parent dir
+        svn propget svn:ignore "$(dirname "${DSTPATH}")@" 2> /dev/null | \
+          grep -qxF -- "$(basename "${DSTPATH}")"
+        if [[ "${?}" == "0" ]]; then
+          [[ "${OP}" == "D" ]] && echo "Ignoring: ${DSTPATH}" || echo "Ignoring: ${SRCPATH}"
+          continue
+        fi
+        ;;
+    esac
 
-      ! svn propget svn:ignore "${ONLYDIR}" > /dev/null 2> /dev/null || \
-      svn propget svn:ignore "${ONLYDIR}" | grep -q "^${ONLYNAME}$"
-      if [[ "${?}" == "0" ]]; then
-        echo "Ignoring: ${ONLYDIR}/${ONLYNAME}"
-        continue
-      fi
-
-      if [[ "${ONLYDIR}/" == "${SRCDIR}/"* ]]; then
-        SRCPATH="${ONLYDIR}/${ONLYNAME}"
-        DSTPATH="${DSTDIR}${SRCPATH:${#SRCDIR}}"
+    case "${OP}" in
+      A)
         echo "Copy/Add: ${SRCPATH} -> ${DSTPATH}"
         if [[ "${DRYRUN}" != "1" ]]; then
-          cp -a ${SRCPATH} ${DSTPATH}
-          svn add ${DSTPATH}
+          cp -a -- "${SRCPATH}" "${DSTPATH}" && svn add -- "${DSTPATH}@" || RV=1
         fi
-      elif [[ "${ONLYDIR}/" == "${DSTDIR}/"* ]]; then
-        DELPATH="${ONLYDIR}/${ONLYNAME}"
-        echo "Delete:   ${DELPATH}"
+        ;;
+
+      D)
+        echo "Delete:   ${DSTPATH}"
         if [[ "${DRYRUN}" != "1" ]]; then
-          svn del ${DELPATH}
+          svn del -- "${DSTPATH}@" || RV=1
         fi
-      else
-        echo "warning: unknown dir in diff output (${ONLYDIR}), ignoring."
-        continue
-      fi
-    elif [ "${TYPE}" == "File" ]; then
-      FIRST="`echo ${LINE} | cut -d' ' -f2`"
-      SECOND="`echo ${LINE} | cut -d' ' -f4`"
-      if [[ "${FIRST}" == *"${DSTDIR}/"* ]]; then
-        DSTPATH="${FIRST}"
-        SRCPATH="${SECOND}"
-      elif [[ "${FIRST}" == *"${SRCDIR}/"* ]]; then
-        SRCPATH="${FIRST}"
-        DSTPATH="${SECOND}"
-      else
-        echo "warning: unknown file in diff output (${LINE}), ignoring."
-        continue
-      fi
+        ;;
 
-      if [[ "${SRCPATH}" == *"/.svn/"* ]] || [[ "${SRCPATH}" == *"/.git/"* ]] ||
-           [[ "${DSTPATH}" == *"/.svn/"* ]] || [[ "${DSTPATH}" == *"/.git/"* ]]; then
-        continue
-      fi
+      U)
+        echo "Copy/Upd: ${SRCPATH} -> ${DSTPATH}"
+        if [[ "${DRYRUN}" != "1" ]]; then
+          cvc_copyfile "${SRCPATH}" "${DSTPATH}" || RV=1
+        fi
+        ;;
 
-      ! svn propget svn:ignore "$(dirname "${DSTPATH}")" > /dev/null 2> /dev/null || \
-      svn propget svn:ignore "$(dirname "${DSTPATH}")" | grep -q "^$(basename "${DSTPATH}")$"
-      if [[ "${?}" == "0" ]]; then
-        echo "Ignoring: ${SRCPATH}"
-        continue
-      fi
+      T)
+        echo "warning: type differs (${SRCPATH} vs ${DSTPATH}), ignoring."
+        RV=1
+        ;;
 
-      echo "Copy/Upd: ${SRCPATH} -> ${DSTPATH}"
-      if [[ "${DRYRUN}" != "1" ]]; then
-        cp ${SRCPATH} ${DSTPATH}
-      fi
-    else
-      echo "warning: unknown diff output (${LINE}), ignoring."
-    fi
-  done
+      *)
+        echo "warning: failed to compare (${SRCPATH} vs ${DSTPATH}), ignoring."
+        RV=1
+        ;;
+    esac
+  done 3< "${LISTFILE}"
+  rm -f "${LISTFILE}"
 
   # Exit status
-  exit 0
+  exit ${RV}
 }
 
 
