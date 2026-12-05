@@ -117,6 +117,11 @@ echo "Third-party licenses"
 ${REPOROOT}/utils/dist/gen-third-party-licenses wmchat || \
   echo "WARNING: license regen failed; refresh lib/wmchat/THIRD_PARTY_LICENSES by hand"
 
+# Align wrapper-only Go dependencies (e.g. go-sqlite3) with the other protocol,
+# for the combined c-archive of a fully static build.
+echo "Sync common go dependencies"
+${REPOROOT}/utils/godeps-sync || echo "WARNING: godeps-sync failed"
+
 # Complete
 echo "Done"
 if [[ -n "${REJECTS}" ]]; then
