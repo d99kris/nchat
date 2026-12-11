@@ -834,6 +834,23 @@ Specifies a custom command to use for opening/viewing message text part. If
 not specified, nchat will use `PAGER` environment variable if set, or
 otherwise use `less`.
 
+### Reading selected messages aloud
+
+To enable speech, bind `speak_msg` in `~/.config/nchat/key.conf`, for example
+`react=\33\123` and `speak_msg=\33\163` to use Alt-S. This moves reactions
+to Alt-Shift-S. Select a message and press the binding to read its platform,
+sender, text, and supported attachment type. Press it again to stop playback.
+Speech runs in the background; it does not replace the external message viewer.
+
+macOS uses `say`; Linux uses `espeak-ng` or `espeak` when available. If neither
+is found, a desktop notification recommends installing a speech engine. A
+terminal notification is used when the desktop notification command is absent.
+The feature uses Python 3 and includes half-second pauses around playback.
+Attachment classification uses the metadata available to nchat; unknown
+attachments are announced generically. Audio and video are not described as
+images or documents. Speech contains private message text and is processed
+locally by the selected command.
+
 ### muted_indicate_unread
 
 Specifies whether chat list should indicate unread status `*` for muted chats.
@@ -1006,6 +1023,7 @@ This configuration file holds user interface key bindings. Default content:
     open=KEY_CTRLV
     open_link=KEY_CTRLW
     open_msg=\33\167
+    speak_msg=KEY_NONE
     other_commands_help=KEY_CTRLO
     paste=\33\166
     pin=\33\160
