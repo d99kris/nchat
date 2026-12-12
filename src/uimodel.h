@@ -65,6 +65,7 @@ private:
     void OnKeyArchiveChat();
     void OnKeyPinChat();
     void OnKeyOpenMsg();
+    void OnKeySpeakMsg();
     bool GetMessageAttachmentPath(std::string& p_FilePath, DownloadFileAction p_DownloadFileAction);
     void OnKeyOpenAttachment(std::string p_FilePath = std::string());
     void OpenLink(const std::string& p_Url);

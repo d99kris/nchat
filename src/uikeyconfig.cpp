@@ -245,6 +245,7 @@ void UiKeyConfig::Init(bool p_MapKeys)
     { "open", "KEY_CTRLV" },
     { "open_link", "KEY_CTRLW" },
     { "open_msg", "\\33\\167" }, // alt/opt-w
+    { "speak_msg", "KEY_NONE" },
     { "save", "KEY_CTRLR" },
     { "transfer", "KEY_CTRLT" },
     { "select_emoji", "KEY_CTRLS" },

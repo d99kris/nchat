@@ -18,6 +18,7 @@
 #include "apputil.h"
 #include "clipboard.h"
 #include "composescript.h"
+#include "speechscript.h"
 #include "fileutil.h"
 #include "log.h"
 #include "numutil.h"
@@ -1090,6 +1091,36 @@ void UiModel::Impl::OnKeyOpenMsg()
 
   FileUtil::RmFile(tempPath);
   TerminalControlResume();
+}
+
+void UiModel::Impl::OnKeySpeakMsg()
+{
+  AnyUserKeyInput();
+  if (!GetSelectMessageActive() || GetEditMessageActive()) return;
+  const std::string profileId = m_CurrentChat.first;
+  const std::string chatId = m_CurrentChat.second;
+  const auto& messageVec = m_MessageVec[profileId][chatId];
+  const int offset = m_MessageOffset[profileId][chatId];
+  if (offset < 0 || static_cast<size_t>(offset) >= messageVec.size()) return;
+  const ChatMessage& message = m_Messages[profileId][chatId].at(messageVec[offset]);
+  std::string sender = GetContactName(profileId, message.senderId);
+  std::replace(sender.begin(), sender.end(), '\n', ' ');
+  FileInfo attachment;
+  if (!message.fileInfo.empty()) attachment = ProtocolUtil::FileInfoFromHex(message.fileInfo);
+  std::string type = attachment.fileType;
+  std::string path = attachment.filePath;
+  std::replace(type.begin(), type.end(), '\n', ' ');
+  std::replace(path.begin(), path.end(), '\n', ' ');
+  const std::string dir = FileUtil::GetTempDir();
+  const std::string script = dir + "/speech";
+  const std::string input = dir + "/speech-message";
+  FileUtil::WriteFile(script, std::string((const char*)SpeechScript, sizeof(SpeechScript)));
+  FileUtil::WriteFile(input, StrUtil::GetProtocolName(profileId) + "\n" + sender + "\n" +
+                      (message.fileInfo.empty() ? "0" : "1") + "\n" + type + "\n" + path + "\n" + message.text);
+  const std::string cmd = "python3 '" + StrUtil::EscapeSingleQuote(script) + "' '" +
+                          StrUtil::EscapeSingleQuote(input) + "'";
+  if (SysUtil::System(cmd) != 0) LOG_WARNING("speech helper failed");
+  FileUtil::RmFile(input);
 }
 
 bool UiModel::Impl::GetMessageAttachmentPath(std::string& p_FilePath, DownloadFileAction p_DownloadFileAction)
@@ -4716,6 +4747,7 @@ void UiModel::KeyHandler(wint_t p_Key)
   static wint_t keyOpen = UiKeyConfig::GetKey("open");
   static wint_t keyOpenLink = UiKeyConfig::GetKey("open_link");
   static wint_t keyOpenMsg = UiKeyConfig::GetKey("open_msg");
+  static wint_t keySpeakMsg = UiKeyConfig::GetKey("speak_msg");
   static wint_t keySave = UiKeyConfig::GetKey("save");
 
   static wint_t keyCut = UiKeyConfig::GetKey("cut");
@@ -4934,6 +4966,11 @@ void UiModel::KeyHandler(wint_t p_Key)
   {
     std::unique_lock<owned_mutex> lock(m_ModelMutex);
     GetImpl().OnKeyIncreaseListWidth();
+  }
+  else if ((keySpeakMsg != -1) && (p_Key == keySpeakMsg))
+  {
+    std::unique_lock<owned_mutex> lock(m_ModelMutex);
+    GetImpl().OnKeySpeakMsg();
   }
   else if (p_Key == keyOpenMsg)
   {

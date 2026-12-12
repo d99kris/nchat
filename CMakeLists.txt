@@ -416,6 +416,19 @@ add_custom_command(
   VERBATIM
 )
 
+# Embedded accessibility speech helper.
+set(SPEECH_SCRIPT_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/speechscript.h")
+add_custom_command(
+  OUTPUT "${SPEECH_SCRIPT_HEADER}"
+  COMMAND "${CMAKE_COMMAND}"
+          -DIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/src/speech
+          -DOUT_FILE=${SPEECH_SCRIPT_HEADER}
+          -DVAR_NAME=SpeechScript
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/utils/embedfile.cmake
+  DEPENDS src/speech utils/embedfile.cmake utils/embedutil.cmake
+  VERBATIM
+)
+
 # Embedded color themes - listed in themes/index.txt, which is a configure
 # dependency so that adding or removing a theme updates the DEPENDS list.
 include(utils/embedutil.cmake)
@@ -441,6 +454,7 @@ add_custom_command(
 # Application
 add_executable(nchat
   ${COMPOSE_SCRIPT_HEADER}
+  ${SPEECH_SCRIPT_HEADER}
   ${THEMES_HEADER}
   src/main.cpp
   src/theme.cpp
