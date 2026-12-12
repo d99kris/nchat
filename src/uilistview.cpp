@@ -13,6 +13,23 @@
 #include "uidrawutil.h"
 #include "uimodel.h"
 
+// Returns whether the string has right-to-left characters.
+static bool HasRtl(const std::wstring& p_Str)
+{
+  for (wchar_t wc : p_Str)
+  {
+    const bool isRtl =
+      ((wc >= 0x0590) && (wc <= 0x08FF)) || // hebrew, arabic, syriac, thaana, nko, etc
+      ((wc >= 0xFB1D) && (wc <= 0xFDFF)) || // hebrew and arabic presentation forms-a
+      ((wc >= 0xFE70) && (wc <= 0xFEFF)) || // arabic presentation forms-b
+      ((wc >= 0x10800) && (wc <= 0x10FFF)) || // other right-to-left scripts
+      ((wc >= 0x1E800) && (wc <= 0x1EFFF)); // adlam, arabic mathematical symbols, etc
+    if (isRtl) return true;
+  }
+
+  return false;
+}
+
 UiListView::UiListView(const UiViewParams& p_Params)
   : UiViewBase(p_Params)
 {
@@ -22,7 +39,8 @@ UiListView::UiListView(const UiViewParams& p_Params)
     int paddedX = m_X + 1;
     m_PaddedH = m_H - 2;
     m_PaddedW = m_W - 2;
-    m_PaddedWin = newwin(m_PaddedH, m_PaddedW, paddedY, paddedX);
+    int marginW = (m_PaddedW > 0) ? 1 : 0; // right margin, used in Draw()
+    m_PaddedWin = newwin(m_PaddedH, m_PaddedW + marginW, paddedY, paddedX);
 
     static int colorPair = UiColorConfig::GetColorPair("list_color");
     static int attribute = UiColorConfig::GetAttribute("list_attr");
@@ -135,6 +153,14 @@ void UiListView::Draw()
           wattroff(m_PaddedWin, colorPairSelected);
           wattron(m_PaddedWin, colorPair);
         }
+      }
+
+      // terminals supporting right-to-left text reorder each screen row as a whole, so a
+      // right-to-left name may extend into the history view. a blank with strong
+      // left-to-right direction (braille blank) in the right margin keeps it in the list.
+      if (HasRtl(wname))
+      {
+        UiDrawUtil::AddWStr(m_PaddedWin, y, m_PaddedW, L"\u2800");
       }
     }
   }
