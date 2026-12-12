@@ -7,4 +7,4 @@
 
 #pragma once
 
-#define NCHAT_VERSION "5.21.36"
+#define NCHAT_VERSION "5.22.1"

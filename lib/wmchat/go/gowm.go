@@ -794,6 +794,20 @@ func GetUserId(client *whatsmeow.Client, chatJid *types.JID, userJid *types.JID)
 	return StrFromJid(*userJid)
 }
 
+// Subscribe user presence
+func SubscribeUserPresence(client *whatsmeow.Client, userJid types.JID) error {
+	// whatsapp ignores presence subscriptions addressed to a phone number based jid,
+	// so address the lid when known. presence updates arrive from the lid either way.
+	ctx := context.TODO()
+	if userJid.Server == types.DefaultUserServer {
+		if lidJid, err := client.Store.LIDs.GetLIDForPN(ctx, userJid); err == nil && !lidJid.IsEmpty() {
+			userJid = lidJid.ToNonAD()
+		}
+	}
+
+	return client.SubscribePresence(ctx, userJid)
+}
+
 // Check if read
 func IsRead(isSyncRead bool, isSelfChat bool, fromMe bool, timeSent time.Time, timeRead time.Time) bool {
 	// consider message read:
@@ -1189,9 +1203,8 @@ func (handler *WmEventHandler) HandleConnected() {
 	jids := GetSubscribed(handler.connId)
 	if len(jids) > 0 {
 		LOG_TRACE(fmt.Sprintf("resubscribe presence of %d users", len(jids)))
-		ctx := context.TODO()
 		for _, jid := range jids {
-			err := client.SubscribePresence(ctx, jid)
+			err := SubscribeUserPresence(client, jid)
 			if err != nil {
 				LOG_WARNING(fmt.Sprintf("resubscribe presence error %#v", err))
 			}
@@ -3903,8 +3916,7 @@ func WmGetStatus(connId int, userId string) int {
 
 	// subscribe user presence, and remember it for resubscribe after reconnect
 	AddSubscribed(connId, userJid)
-	ctx := context.TODO()
-	err := client.SubscribePresence(ctx, userJid)
+	err := SubscribeUserPresence(client, userJid)
 
 	// log any error
 	if err != nil {
